@@ -940,23 +940,27 @@ export const SettingsPage: React.FC = () => {
                   </tr>
                 ) : (
                   teamMembers.map((m) => (
-                    <tr key={m.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/20">
+                    <tr key={m.id ?? m.membershipId} className="hover:bg-slate-50 dark:hover:bg-slate-800/20">
                       <td className="py-3 px-5 font-semibold text-slate-900 dark:text-white">
-                        {m.user?.firstName} {m.user?.lastName}
+                        {[m.user?.firstName, m.user?.lastName].filter(Boolean).join(' ') || m.user?.email || '—'}
                       </td>
                       <td className="py-3 px-5 text-slate-600 dark:text-slate-300 font-mono text-[11px]">{m.user?.email}</td>
                       <td className="py-3 px-5">
                         <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                          {m.role}
+                          {m.customRole?.name ?? m.role}
                         </span>
                       </td>
                       <td className="py-3 px-5">
                         <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/20">
-                          {m.isActive ? 'ACTIVE' : 'INVITED'}
+                          {m.status ?? (m.isActive === false ? 'DISABLED' : 'ACTIVE')}
                         </span>
                       </td>
                       <td className="py-3 px-5 text-slate-500 text-[11px]">
-                        {new Date(m.createdAt).toLocaleDateString()}
+                        {(() => {
+                          const raw = m.joinedAt ?? m.createdAt;
+                          const d = raw ? new Date(raw) : null;
+                          return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString() : '—';
+                        })()}
                       </td>
                     </tr>
                   ))
@@ -1004,16 +1008,18 @@ export const SettingsPage: React.FC = () => {
                         {new Date(log.createdAt).toLocaleString()}
                       </td>
                       <td className="py-2.5 px-5 text-slate-800 dark:text-slate-200 font-mono text-[11px]">
-                        {log.user ? `${log.user.firstName} (${log.user.email})` : 'SYSTEM'}
+                        {log.user
+                          ? `${[log.user.firstName, log.user.lastName].filter(Boolean).join(' ') || log.user.email}${log.user.firstName ? ` (${log.user.email})` : ''}`
+                          : 'SYSTEM'}
                       </td>
                       <td className="py-2.5 px-5">
                         <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
                           {log.action}
                         </span>
                       </td>
-                      <td className="py-2.5 px-5 text-slate-600 dark:text-slate-400">{log.entityType}</td>
+                      <td className="py-2.5 px-5 text-slate-600 dark:text-slate-400">{log.entityType ?? log.resource}</td>
                       <td className="py-2.5 px-5 font-mono text-[11px] text-slate-500">
-                        {log.entityId ? `${log.entityId.slice(0, 12)}...` : '—'}
+                        {(log.entityId ?? log.resourceId) ? `${String(log.entityId ?? log.resourceId).slice(0, 12)}...` : '—'}
                       </td>
                     </tr>
                   ))

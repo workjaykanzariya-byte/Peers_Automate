@@ -66,6 +66,11 @@ export class CreateContactDto {
   @ApiPropertyOptional()
   @IsOptional()
   customFields?: Record<string, any>;
+
+  @ApiPropertyOptional({ description: 'Custom contact status definition id' })
+  @IsString()
+  @IsOptional()
+  statusId?: string;
 }
 
 export class UpdateContactDto extends CreateContactDto {
@@ -74,11 +79,24 @@ export class UpdateContactDto extends CreateContactDto {
   isBlocked?: boolean;
 }
 
+export type BulkContactAction = 'ADD_TAG' | 'REMOVE_TAG' | 'ADD_GROUP' | 'DELETE';
+
 export class BulkActionDto {
   @ApiProperty({ type: [String] })
   @IsArray()
   @IsNotEmpty()
   contactIds: string[];
+
+  @ApiPropertyOptional({ enum: ['ADD_TAG', 'REMOVE_TAG', 'ADD_GROUP', 'DELETE'] })
+  @IsString()
+  @IsOptional()
+  action?: BulkContactAction;
+
+  /** Tag name; created on the fly for ADD_TAG when it does not exist yet. */
+  @ApiPropertyOptional()
+  @IsString()
+  @IsOptional()
+  tagName?: string;
 
   @ApiPropertyOptional({ type: [String] })
   @IsArray()
@@ -121,6 +139,16 @@ export class ContactQueryDto {
   @IsString()
   @IsOptional()
   groupId?: string;
+
+  @ApiPropertyOptional()
+  @IsString()
+  @IsOptional()
+  sourceId?: string;
+
+  @ApiPropertyOptional()
+  @IsString()
+  @IsOptional()
+  statusId?: string;
 
   @ApiPropertyOptional({ default: 1 })
   @IsInt()

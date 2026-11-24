@@ -31,6 +31,12 @@ import {
   Eye,
   ArrowRight,
   Radio,
+  Bot,
+  MessageSquareQuote,
+  FileSpreadsheet,
+  Tags,
+  FileUp,
+  Wrench,
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useQuery } from '@tanstack/react-query';
@@ -125,14 +131,20 @@ export const AppShell: React.FC = () => {
     { label: 'WhatsApp Connection', icon: Smartphone, path: '/whatsapp' },
     { label: 'Inbox & Chat', icon: MessageSquare, path: '/inbox' },
     { label: 'Bot Flow', icon: Workflow, path: '/automations' },
+    { label: 'Keyword Bots', icon: Bot, path: '/bots' },
+    { label: 'Canned Replies', icon: MessageSquareQuote, path: '/canned-replies' },
     { label: 'Contacts & Imports', icon: Users, path: '/contacts' },
+    { label: 'Import Contacts', icon: FileUp, path: '/contacts/import' },
+    { label: 'Contact Settings', icon: Tags, path: '/contact-settings' },
     { label: 'Leads Pipeline', icon: Trophy, path: '/leads' },
     { label: 'WhatsApp Templates', icon: FileCode, path: '/templates' },
     { label: 'Campaigns & Bulk', icon: Send, path: '/campaigns' },
+    { label: 'Bulk CSV Campaign', icon: FileSpreadsheet, path: '/bulk-campaigns' },
     { label: 'Webhooks & Logs', icon: Webhook, path: '/webhooks' },
     { label: 'My Subscription', icon: CreditCard, path: '/subscription' },
     { label: 'Support & Help', icon: LifeBuoy, path: '/support' },
     { label: 'Settings & Team', icon: Settings, path: '/settings' },
+    { label: 'Workspace Tools', icon: Wrench, path: '/workspace-tools' },
   ];
 
   // Platform Owner Admin Navigation Items
@@ -212,6 +224,7 @@ export const AppShell: React.FC = () => {
             <NavLink
               key={item.path}
               to={item.path}
+              end={item.path === '/contacts'}
               onClick={() => setIsMobileMenuOpen(false)}
               className={({ isActive }) =>
                 `flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 ${

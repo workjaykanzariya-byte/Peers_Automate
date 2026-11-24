@@ -132,6 +132,8 @@ model User {
   assignedTickets SupportTicket[] @relation("TicketAssignee")
   ticketComments  TicketComment[]
   auditLogs       AuditLog[]
+  apiTokens       ApiToken[]
+  cannedReplies   CannedReply[]
 
   @@map("users")
 }
@@ -187,6 +189,14 @@ model Organization {
   notifications       Notification[]
   aiAssistantConfig   AiAssistantConfig?
   messengerIntegrations MessengerIntegration[]
+  contactSources        ContactSource[]
+  contactStatuses       ContactStatusDef[]
+  customFieldDefs       CustomFieldDefinition[]
+  cannedReplies         CannedReply[]
+  keywordBots           KeywordBot[]
+  workingHours          WorkingHoursConfig?
+  apiTokens             ApiToken[]
+  customRoles           CustomRole[]
 
   @@map("organizations")
 }
@@ -196,12 +206,14 @@ model Membership {
   organizationId String       @map("organization_id") @db.Uuid
   userId         String       @map("user_id") @db.Uuid
   role           UserRole     @default(AGENT)
+  customRoleId   String?      @map("custom_role_id") @db.Uuid
   isActive       Boolean      @default(true) @map("is_active")
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz
 
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  customRole     CustomRole?  @relation(fields: [customRoleId], references: [id], onDelete: SetNull)
 
   @@unique([organizationId, userId])
   @@index([userId])
@@ -276,12 +288,14 @@ model Contact {
   leadSource       String?      @map("lead_source") @db.VarChar(100)
   assignedToUserId String?      @map("assigned_to_user_id") @db.Uuid
   customFields     Json         @default("{}") @map("custom_fields")
+  statusId         String?      @map("status_id") @db.Uuid
   isBlocked        Boolean      @default(false) @map("is_blocked")
   createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz
   updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz
 
   organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   assignedToUser   User?        @relation("AssignedContactUser", fields: [assignedToUserId], references: [id], onDelete: SetNull)
+  status           ContactStatusDef? @relation(fields: [statusId], references: [id], onDelete: SetNull)
   tags             ContactTag[]
   groupMemberships ContactGroupMember[]
   conversations    Conversation[]
@@ -361,6 +375,8 @@ model WhatsAppTemplate {
   organization      Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   metaIntegration   MetaIntegration  @relation(fields: [metaIntegrationId], references: [id], onDelete: Cascade)
   campaigns         Campaign[]
+
+  keywordBots       KeywordBot[]
 
   @@unique([organizationId, name, language])
   @@index([organizationId, status])
@@ -764,3 +780,177 @@ model SystemSetting {
 }
 
 
+
+
+// ----------------------------------------------------
+// 18. Contact Taxonomy Extensions (sources, statuses, custom fields)
+// ----------------------------------------------------
+enum CustomFieldType {
+  TEXT
+  NUMBER
+  DATE
+  BOOLEAN
+  SELECT
+}
+
+model ContactSource {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  name           String       @db.VarChar(100)
+  color          String       @default("#0EA5E9") @db.VarChar(20)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, name])
+  @@map("contact_sources")
+}
+
+model ContactStatusDef {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  name           String       @db.VarChar(100)
+  color          String       @default("#64748B") @db.VarChar(20)
+  sortOrder      Int          @default(0) @map("sort_order")
+  isDefault      Boolean      @default(false) @map("is_default")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contacts       Contact[]
+
+  @@unique([organizationId, name])
+  @@map("contact_statuses")
+}
+
+model CustomFieldDefinition {
+  id             String          @id @default(uuid()) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  key            String          @db.VarChar(60)
+  label          String          @db.VarChar(120)
+  fieldType      CustomFieldType @default(TEXT) @map("field_type")
+  options        Json            @default("[]")
+  isRequired     Boolean         @default(false) @map("is_required")
+  sortOrder      Int             @default(0) @map("sort_order")
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz
+
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, key])
+  @@map("custom_field_definitions")
+}
+
+// ----------------------------------------------------
+// 19. Canned Replies
+// ----------------------------------------------------
+model CannedReply {
+  id              String       @id @default(uuid()) @db.Uuid
+  organizationId  String       @map("organization_id") @db.Uuid
+  createdByUserId String?      @map("created_by_user_id") @db.Uuid
+  shortcut        String       @db.VarChar(40)
+  title           String       @db.VarChar(150)
+  body            String       @db.Text
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy       User?        @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, shortcut])
+  @@map("canned_replies")
+}
+
+// ----------------------------------------------------
+// 20. Keyword Bots (message bot + template bot)
+// ----------------------------------------------------
+enum KeywordBotType {
+  MESSAGE
+  TEMPLATE
+}
+
+enum KeywordMatchType {
+  EXACT
+  CONTAINS
+  STARTS_WITH
+}
+
+model KeywordBot {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  botType        KeywordBotType   @map("bot_type")
+  name           String           @db.VarChar(150)
+  keywords       Json             @default("[]")
+  matchType      KeywordMatchType @default(CONTAINS) @map("match_type")
+  replyText      String?          @map("reply_text") @db.Text
+  templateId     String?          @map("template_id") @db.Uuid
+  isActive       Boolean          @default(true) @map("is_active")
+  priority       Int              @default(100)
+  hitCount       Int              @default(0) @map("hit_count")
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  template       WhatsAppTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, isActive, priority])
+  @@map("keyword_bots")
+}
+
+// ----------------------------------------------------
+// 21. Working Hours / Out-of-hours auto reply
+// ----------------------------------------------------
+model WorkingHoursConfig {
+  id                String       @id @default(uuid()) @db.Uuid
+  organizationId    String       @unique @map("organization_id") @db.Uuid
+  isEnabled         Boolean      @default(false) @map("is_enabled")
+  timezone          String       @default("Asia/Kolkata") @db.VarChar(60)
+  schedule          Json         @default("{}")
+  holidays          Json         @default("[]")
+  outOfHoursMessage String       @default("Thanks for reaching out! We are currently outside our working hours and will reply as soon as we are back.") @map("out_of_hours_message") @db.Text
+  updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@map("working_hours_configs")
+}
+
+// ----------------------------------------------------
+// 22. REST API Tokens
+// ----------------------------------------------------
+model ApiToken {
+  id              String       @id @default(uuid()) @db.Uuid
+  organizationId  String       @map("organization_id") @db.Uuid
+  createdByUserId String?      @map("created_by_user_id") @db.Uuid
+  name            String       @db.VarChar(120)
+  tokenPrefix     String       @map("token_prefix") @db.VarChar(16)
+  tokenHash       String       @unique @map("token_hash") @db.VarChar(128)
+  scopes          Json         @default("[]")
+  lastUsedAt      DateTime?    @map("last_used_at") @db.Timestamptz
+  expiresAt       DateTime?    @map("expires_at") @db.Timestamptz
+  revokedAt       DateTime?    @map("revoked_at") @db.Timestamptz
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy       User?        @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId])
+  @@map("api_tokens")
+}
+
+// ----------------------------------------------------
+// 23. Custom Roles & Permission Matrix
+// ----------------------------------------------------
+model CustomRole {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  name           String       @db.VarChar(100)
+  description    String?      @db.Text
+  permissions    Json         @default("[]")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  memberships    Membership[]
+
+  @@unique([organizationId, name])
+  @@map("custom_roles")
+}

@@ -5,6 +5,7 @@ import { MetaApiService } from '../meta/meta-api.service';
 import { QueueService } from '../queues/queue.service';
 import { CampaignStatus, MessageStatus } from '@doot/shared';
 import { normalizePhoneNumber } from '../contacts/phone-utils';
+import { parse } from 'csv-parse/sync';
 
 export interface CreateCampaignDto {
   name: string;
@@ -18,6 +19,11 @@ export interface CreateCampaignDto {
   csvRecipients?: { phone: string; parameters?: Record<string, string> }[];
   isBulkCsv?: boolean;
   csvFilename?: string;
+  /** Raw CSV text; when present the server builds csvRecipients itself (bulk CSV wizard). */
+  csvContent?: string;
+  phoneColumn?: string;
+  /** CSV columns mapped, in order, to template variables {{1}}, {{2}}, … */
+  parameterColumns?: string[];
   // Variable parameter mapping:
   templateParameters?: Record<string, string>;
   // Scheduling:
@@ -104,7 +110,81 @@ export class CampaignsService {
     return campaign;
   }
 
+  /** Parses CSV text into rows; throws a friendly 400 on malformed input. */
+  private parseCsv(csvContent: string): Record<string, string>[] {
+    if (!csvContent || !csvContent.trim()) throw new BadRequestException('CSV content is empty');
+    try {
+      return parse(csvContent, { columns: true, skip_empty_lines: true, trim: true, bom: true, relax_column_count: true });
+    } catch (err: any) {
+      throw new BadRequestException(`Failed to parse CSV: ${err.message}`);
+    }
+  }
+
+  /** Validates a bulk CSV before launch: valid / invalid / duplicate / suppressed counts. Sends nothing. */
+  async previewBulkCsv(organizationId: string, csvContent: string, phoneColumn?: string) {
+    const rows = this.parseCsv(csvContent);
+    if (rows.length === 0) throw new BadRequestException('No data rows found in CSV');
+    if (rows.length > 50000) throw new BadRequestException('Bulk CSV is limited to 50,000 rows per campaign');
+    const columns = Object.keys(rows[0]);
+    const phoneCol =
+      phoneColumn && columns.includes(phoneColumn)
+        ? phoneColumn
+        : columns.find((c) => /phone|mobile|number|whatsapp/i.test(c)) || columns[0];
+
+    const seen = new Set<string>();
+    const valid: string[] = [];
+    const invalid: { row: number; value: string }[] = [];
+    let duplicates = 0;
+    rows.forEach((r, i) => {
+      const norm = normalizePhoneNumber(r[phoneCol] || '');
+      if (!norm.isValid) {
+        invalid.push({ row: i + 2, value: r[phoneCol] || '' });
+      } else if (seen.has(norm.e164)) {
+        duplicates++;
+      } else {
+        seen.add(norm.e164);
+        valid.push(norm.e164);
+      }
+    });
+
+    const suppressed = await this.prisma.contact.count({
+      where: {
+        organizationId,
+        phone: { in: valid },
+        OR: [{ isBlocked: true }, { optedOutAt: { not: null } }],
+      },
+    });
+
+    return {
+      columns,
+      phoneColumn: phoneCol,
+      totalRows: rows.length,
+      validCount: valid.length,
+      duplicateCount: duplicates,
+      suppressedCount: suppressed,
+      eligibleCount: valid.length - suppressed,
+      invalidCount: invalid.length,
+      invalidSample: invalid.slice(0, 20),
+      sampleRows: rows.slice(0, 5),
+    };
+  }
+
   async createCampaign(organizationId: string, userId: string, dto: CreateCampaignDto) {
+    // Bulk CSV wizard: build recipients server-side from the raw CSV.
+    if (dto.csvContent) {
+      const rows = this.parseCsv(dto.csvContent);
+      if (rows.length > 50000) throw new BadRequestException('Bulk CSV is limited to 50,000 rows per campaign');
+      const columns = rows[0] ? Object.keys(rows[0]) : [];
+      const phoneCol = dto.phoneColumn && columns.includes(dto.phoneColumn) ? dto.phoneColumn : undefined;
+      if (!phoneCol) throw new BadRequestException('Select the CSV column that contains phone numbers');
+      const paramCols = (dto.parameterColumns || []).filter((c) => columns.includes(c));
+      dto.isBulkCsv = true;
+      dto.csvRecipients = rows.map((r) => ({
+        phone: r[phoneCol] || '',
+        parameters: Object.fromEntries(paramCols.map((c, i) => [String(i + 1), r[c] ?? ''])),
+      }));
+    }
+
     // 1. Verify phone number belongs to active tenant
     const phone = await this.prisma.phoneNumber.findFirst({
       where: { id: dto.phoneNumberId, organizationId },
@@ -172,6 +252,19 @@ export class CampaignsService {
           });
         }
       }
+    }
+
+    // Never message people who opted out or were blocked, even when they arrive via CSV.
+    if (dto.isBulkCsv && recipientMap.size > 0) {
+      const suppressed = await this.prisma.contact.findMany({
+        where: {
+          organizationId,
+          phone: { in: Array.from(recipientMap.keys()) },
+          OR: [{ isBlocked: true }, { optedOutAt: { not: null } }],
+        },
+        select: { phone: true },
+      });
+      for (const c of suppressed) recipientMap.delete(c.phone);
     }
 
     const totalRecipients = recipientMap.size;
@@ -249,6 +342,21 @@ export class CampaignsService {
     return campaign;
   }
 
+  /** {{1}}, {{2}}… parameter map -> Meta body component. Empty map sends no components. */
+  private buildComponents(params: unknown): any[] {
+    if (!params || typeof params !== 'object') return [];
+    const entries = Object.entries(params as Record<string, unknown>)
+      .filter(([k]) => /^\d+$/.test(k))
+      .sort((a, b) => Number(a[0]) - Number(b[0]));
+    if (entries.length === 0) return [];
+    return [
+      {
+        type: 'body',
+        parameters: entries.map(([, v]) => ({ type: 'text', text: String(v ?? '').slice(0, 1024) || ' ' })),
+      },
+    ];
+  }
+
   /**
    * Controlled execution of campaign dispatch with rate limiting and Meta provider integration
    */
@@ -283,7 +391,7 @@ export class CampaignsService {
           recipient.phone,
           campaign.template.name,
           campaign.template.language,
-          [],
+          this.buildComponents(recipient.templateParameters),
         );
 
         const metaMessageId = metaRes?.messages?.[0]?.id || `wamid.camp_${Date.now()}`;

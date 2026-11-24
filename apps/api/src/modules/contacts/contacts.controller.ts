@@ -18,6 +18,7 @@ import { ContactsService } from './contacts.service';
 import { TaxonomyService } from './taxonomy.service';
 import { ContactImportsService, CsvImportMappingDto } from './contact-imports.service';
 import { LeadsService } from '../leads/leads.service';
+import { ContactMetaService, UpsertCustomFieldDto } from './contact-meta.service';
 import { CreateContactDto, UpdateContactDto, BulkActionDto, ContactQueryDto } from './dto/contact.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { TenantContextGuard } from '../../common/guards/tenant-context.guard';
@@ -35,6 +36,7 @@ export class ContactsController {
     private readonly taxonomyService: TaxonomyService,
     private readonly importsService: ContactImportsService,
     private readonly leadsService: LeadsService,
+    private readonly metaService: ContactMetaService,
   ) {}
 
   // ----------------------------------------------------
@@ -156,6 +158,84 @@ export class ContactsController {
     @Param('id') id: string,
   ) {
     return this.taxonomyService.deleteGroup(tenant.organizationId, id);
+  }
+
+  // ----------------------------------------------------
+  // Sources, Statuses & Custom Fields
+  // ----------------------------------------------------
+  @Get('taxonomy/sources')
+  listSources(@CurrentTenant() tenant: ITenantContext) {
+    return this.metaService.listSources(tenant.organizationId);
+  }
+
+  @Post('taxonomy/sources')
+  createSource(@CurrentTenant() tenant: ITenantContext, @Body() body: { name: string; color?: string }) {
+    return this.metaService.createSource(tenant.organizationId, body.name, body.color);
+  }
+
+  @Put('taxonomy/sources/:id')
+  updateSource(
+    @CurrentTenant() tenant: ITenantContext,
+    @Param('id') id: string,
+    @Body() body: { name?: string; color?: string },
+  ) {
+    return this.metaService.updateSource(tenant.organizationId, id, body);
+  }
+
+  @Delete('taxonomy/sources/:id')
+  deleteSource(@CurrentTenant() tenant: ITenantContext, @Param('id') id: string) {
+    return this.metaService.deleteSource(tenant.organizationId, id);
+  }
+
+  @Get('taxonomy/statuses')
+  listStatuses(@CurrentTenant() tenant: ITenantContext) {
+    return this.metaService.listStatuses(tenant.organizationId);
+  }
+
+  @Post('taxonomy/statuses')
+  createStatus(
+    @CurrentTenant() tenant: ITenantContext,
+    @Body() body: { name: string; color?: string; sortOrder?: number; isDefault?: boolean },
+  ) {
+    return this.metaService.createStatus(tenant.organizationId, body);
+  }
+
+  @Put('taxonomy/statuses/:id')
+  updateStatus(
+    @CurrentTenant() tenant: ITenantContext,
+    @Param('id') id: string,
+    @Body() body: { name?: string; color?: string; sortOrder?: number; isDefault?: boolean },
+  ) {
+    return this.metaService.updateStatus(tenant.organizationId, id, body);
+  }
+
+  @Delete('taxonomy/statuses/:id')
+  deleteStatus(@CurrentTenant() tenant: ITenantContext, @Param('id') id: string) {
+    return this.metaService.deleteStatus(tenant.organizationId, id);
+  }
+
+  @Get('taxonomy/custom-fields')
+  listCustomFields(@CurrentTenant() tenant: ITenantContext) {
+    return this.metaService.listCustomFields(tenant.organizationId);
+  }
+
+  @Post('taxonomy/custom-fields')
+  createCustomField(@CurrentTenant() tenant: ITenantContext, @Body() body: UpsertCustomFieldDto) {
+    return this.metaService.createCustomField(tenant.organizationId, body);
+  }
+
+  @Put('taxonomy/custom-fields/:id')
+  updateCustomField(
+    @CurrentTenant() tenant: ITenantContext,
+    @Param('id') id: string,
+    @Body() body: Partial<UpsertCustomFieldDto>,
+  ) {
+    return this.metaService.updateCustomField(tenant.organizationId, id, body);
+  }
+
+  @Delete('taxonomy/custom-fields/:id')
+  deleteCustomField(@CurrentTenant() tenant: ITenantContext, @Param('id') id: string) {
+    return this.metaService.deleteCustomField(tenant.organizationId, id);
   }
 
   // ----------------------------------------------------

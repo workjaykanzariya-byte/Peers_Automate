@@ -1,7 +1,7 @@
 import { Injectable, CanActivate, ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { PERMISSION_METADATA_KEY, RequiredPermission } from '../decorators/permissions.decorator';
-import { hasPermission, ITenantContext } from '@doot/shared';
+import { hasPermission, permissionAllows, ITenantContext } from '@doot/shared';
 
 @Injectable()
 export class PermissionsGuard implements CanActivate {
@@ -30,11 +30,10 @@ export class PermissionsGuard implements CanActivate {
       return true;
     }
 
-    const isAllowed = hasPermission(
-      tenant.role,
-      requiredPermission.resource,
-      requiredPermission.action,
-    );
+    // A custom role (when assigned) replaces the built-in role matrix.
+    const isAllowed = tenant.permissions
+      ? permissionAllows(tenant.permissions, requiredPermission.resource, requiredPermission.action)
+      : hasPermission(tenant.role, requiredPermission.resource, requiredPermission.action);
 
     if (!isAllowed) {
       throw new ForbiddenException(

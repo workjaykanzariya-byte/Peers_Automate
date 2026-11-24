@@ -5,6 +5,7 @@ import {
   Patch,
   Put,
   Body,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
@@ -14,14 +15,20 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { TenantContextGuard } from '../../common/guards/tenant-context.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { CurrentTenant } from '../../common/decorators/current-tenant.decorator';
-import { IAuthUser, ITenantContext } from '@doot/shared';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
+import { RequirePermission } from '../../common/decorators/permissions.decorator';
+import { AuditService, AuditQuery } from '../../common/audit/audit.service';
+import { IAuthUser, ITenantContext, PermissionAction, PermissionResource } from '@doot/shared';
 
 @ApiTags('Organizations')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 @Controller('organizations')
 export class OrganizationsController {
-  constructor(private readonly orgsService: OrganizationsService) {}
+  constructor(
+    private readonly orgsService: OrganizationsService,
+    private readonly auditService: AuditService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'List all organizations the authenticated user belongs to' })
@@ -62,5 +69,20 @@ export class OrganizationsController {
   @ApiOperation({ summary: 'List team members in current organization workspace' })
   async getOrganizationMembers(@CurrentTenant() tenant: ITenantContext) {
     return this.orgsService.getMembers(tenant.organizationId);
+  }
+
+  @Get('current/phone-numbers')
+  @UseGuards(TenantContextGuard)
+  @ApiOperation({ summary: 'List WhatsApp phone numbers connected to the current workspace' })
+  async getPhoneNumbers(@CurrentTenant() tenant: ITenantContext) {
+    return this.orgsService.getPhoneNumbers(tenant.organizationId);
+  }
+
+  @Get('current/audit-logs')
+  @UseGuards(TenantContextGuard, PermissionsGuard)
+  @RequirePermission(PermissionResource.AUDIT_LOGS, PermissionAction.READ)
+  @ApiOperation({ summary: 'Latest security / activity audit entries for this workspace' })
+  async getAuditLogs(@CurrentTenant() tenant: ITenantContext, @Query('limit') limit?: string) {
+    return this.auditService.latest(tenant.organizationId, Number(limit) || 100);
   }
 }

@@ -30,21 +30,28 @@ interface Contact {
   companyName: string | null;
   email: string | null;
   leadStatus: string;
-  optInStatus: string;
-  tags: { tag: { id: string; name: string; color: string } }[];
+  optInStatus?: string;
+  // API returns flattened tags: { id, name, color }. Older payloads wrapped them as { tag: {...} }.
+  tags: ({ id: string; name: string; color: string } | { tag: { id: string; name: string; color: string } })[];
   createdAt: string;
 }
 
 interface ImportJob {
   id: string;
-  fileName: string;
+  filename: string;
   status: string;
   totalRows: number;
-  processedRows: number;
-  successRows: number;
+  importedRows: number;
   failedRows: number;
   createdAt: string;
 }
+
+// Normalises both tag shapes so a malformed row can never crash the page.
+const normalizeTag = (t: any): { id: string; name: string; color?: string } | null => {
+  const tag = t && typeof t === 'object' ? (t.tag ?? t) : null;
+  if (!tag || typeof tag.name !== 'string') return null;
+  return { id: String(tag.id ?? tag.name), name: tag.name, color: tag.color };
+};
 
 export const ContactsPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -85,7 +92,7 @@ export const ContactsPage: React.FC = () => {
     queryFn: () =>
       api.get(
         `/contacts?page=${page}&limit=15&search=${encodeURIComponent(search)}${
-          selectedTag ? `&tag=${encodeURIComponent(selectedTag)}` : ''
+          selectedTag ? `&tagId=${encodeURIComponent(selectedTag)}` : ''
         }`,
       ),
   });
@@ -178,17 +185,15 @@ export const ContactsPage: React.FC = () => {
       });
       const fileContent = await contentPromise;
 
-      return api.post('/contacts/import', {
-        fileName: csvFile.name,
+      return api.post('/contacts/imports/process', {
+        filename: csvFile.name,
         csvContent: fileContent,
-        mapping: {
-          phoneColumn,
-          nameColumn: nameColumn || undefined,
-          emailColumn: emailColumn || undefined,
-          companyColumn: companyColumn || undefined,
-        },
-        duplicateStrategy: duplicatePolicy,
-        tags: importTag ? [importTag] : [],
+        phoneColumn,
+        firstNameColumn: nameColumn || undefined,
+        emailColumn: emailColumn || undefined,
+        companyColumn: companyColumn || undefined,
+        duplicatePolicy,
+        defaultTagNames: importTag ? [importTag] : [],
       });
     },
     onSuccess: () => {
@@ -276,7 +281,7 @@ export const ContactsPage: React.FC = () => {
                   bulkActionMutation.mutate({
                     contactIds: selectedContacts,
                     action: 'ADD_TAG',
-                    tag,
+                    tagName: tag,
                   });
                 }
               }}
@@ -374,13 +379,13 @@ export const ContactsPage: React.FC = () => {
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="flex flex-wrap gap-1">
-                        {contact.tags?.length > 0 ? (
-                          contact.tags.map((t) => (
+                        {Array.isArray(contact.tags) && contact.tags.length > 0 ? (
+                          contact.tags.map(normalizeTag).filter((t): t is NonNullable<ReturnType<typeof normalizeTag>> => !!t).map((t) => (
                             <span
-                              key={t.tag.id}
+                              key={t.id}
                               className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
                             >
-                              {t.tag.name}
+                              {t.name}
                             </span>
                           ))
                         ) : (
@@ -396,12 +401,12 @@ export const ContactsPage: React.FC = () => {
                     <td className="py-3.5 px-4">
                       <span
                         className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                          contact.optInStatus === 'OPTED_IN'
+                          (contact.optInStatus ?? 'OPTED_IN') === 'OPTED_IN'
                             ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/20'
                             : 'bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-500/20'
                         }`}
                       >
-                        {contact.optInStatus}
+                        {contact.optInStatus ?? 'OPTED_IN'}
                       </span>
                     </td>
                     <td className="py-3.5 px-4 text-slate-500 dark:text-slate-400 text-[11px]">
@@ -468,14 +473,14 @@ export const ContactsPage: React.FC = () => {
               <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/40">
                 {importHistory.map((job) => (
                   <tr key={job.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/20">
-                    <td className="py-2.5 px-3 font-semibold text-slate-800 dark:text-slate-200">{job.fileName}</td>
+                    <td className="py-2.5 px-3 font-semibold text-slate-800 dark:text-slate-200">{job.filename}</td>
                     <td className="py-2.5 px-3">
                       <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/20">
                         {job.status}
                       </span>
                     </td>
-                    <td className="py-2.5 px-3">{job.processedRows} / {job.totalRows}</td>
-                    <td className="py-2.5 px-3 text-emerald-600 dark:text-emerald-400 font-bold">{job.successRows}</td>
+                    <td className="py-2.5 px-3">{job.importedRows + job.failedRows} / {job.totalRows}</td>
+                    <td className="py-2.5 px-3 text-emerald-600 dark:text-emerald-400 font-bold">{job.importedRows}</td>
                     <td className="py-2.5 px-3 text-rose-600 dark:text-rose-400 font-bold">{job.failedRows}</td>
                     <td className="py-2.5 px-3 text-slate-500">{new Date(job.createdAt).toLocaleString()}</td>
                     <td className="py-2.5 px-3 text-right">

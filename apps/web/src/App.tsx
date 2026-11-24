@@ -19,6 +19,12 @@ import { AutomationsPage } from './pages/AutomationsPage';
 import { SupportPage } from './pages/SupportPage';
 import { AdminPage } from './pages/AdminPage';
 import { SubscriptionPage } from './pages/SubscriptionPage';
+import { ContactSettingsPage } from './pages/ContactSettingsPage';
+import { ImportContactsPage } from './pages/ImportContactsPage';
+import { BotsPage } from './pages/BotsPage';
+import { CannedRepliesPage } from './pages/CannedRepliesPage';
+import { BulkCampaignsPage } from './pages/BulkCampaignsPage';
+import { WorkspaceToolsPage } from './pages/WorkspaceToolsPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -86,6 +92,12 @@ export const App: React.FC = () => {
               <Route path="inbox" element={<InboxPage />} />
               <Route path="automations" element={<AutomationsPage />} />
               <Route path="contacts" element={<ContactsPage />} />
+              <Route path="contacts/import" element={<ImportContactsPage />} />
+              <Route path="contact-settings" element={<ContactSettingsPage />} />
+              <Route path="bots" element={<BotsPage />} />
+              <Route path="canned-replies" element={<CannedRepliesPage />} />
+              <Route path="bulk-campaigns" element={<BulkCampaignsPage />} />
+              <Route path="workspace-tools" element={<WorkspaceToolsPage />} />
               <Route path="leads" element={<LeadsPage />} />
               <Route path="templates" element={<TemplatesPage />} />
               <Route path="campaigns" element={<CampaignsPage />} />

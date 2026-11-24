@@ -16,7 +16,11 @@ export interface CsvImportMappingDto {
   companyColumn?: string;
   duplicatePolicy: 'SKIP' | 'OVERWRITE' | 'MERGE_TAGS';
   defaultTagIds?: string[];
+  /** Tag names, created when missing (used by the web import wizard). */
+  defaultTagNames?: string[];
   defaultGroupId?: string;
+  /** Optional source name recorded on every created contact. */
+  sourceName?: string;
 }
 
 @Injectable()
@@ -89,6 +93,19 @@ export class ContactImportsService {
       },
     });
 
+    // Resolve default tags (ids + names) once, before the row loop
+    const defaultTagIds = new Set<string>(dto.defaultTagIds || []);
+    for (const rawName of dto.defaultTagNames || []) {
+      const name = (rawName || '').trim();
+      if (!name) continue;
+      const tag = await this.prisma.tag.upsert({
+        where: { organizationId_name: { organizationId, name } },
+        update: {},
+        create: { organizationId, name },
+      });
+      defaultTagIds.add(tag.id);
+    }
+
     // Chunk size 50 rows per batch
     const CHUNK_SIZE = 50;
     let importedRows = 0;
@@ -148,7 +165,14 @@ export class ContactImportsService {
               });
               importedRows++;
             } else {
-              // MERGE_TAGS
+              // MERGE_TAGS: keep the record, append the import tags
+              for (const tagId of Array.from(defaultTagIds)) {
+                await this.prisma.contactTag.upsert({
+                  where: { contactId_tagId: { contactId: existing.id, tagId } },
+                  update: {},
+                  create: { contactId: existing.id, tagId },
+                });
+              }
               importedRows++;
             }
           } else {
@@ -161,13 +185,13 @@ export class ContactImportsService {
                 email,
                 companyName,
                 leadStatus: 'NEW',
-                leadSource: `CSV Import: ${dto.filename}`,
+                leadSource: dto.sourceName || `CSV Import: ${dto.filename}`,
               },
             });
 
             // Default tags
-            if (dto.defaultTagIds) {
-              for (const tagId of dto.defaultTagIds) {
+            if (defaultTagIds.size > 0) {
+              for (const tagId of Array.from(defaultTagIds)) {
                 await this.prisma.contactTag.create({
                   data: { contactId: newContact.id, tagId },
                 });

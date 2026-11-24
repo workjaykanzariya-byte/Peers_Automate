@@ -36,6 +36,15 @@ export class CampaignsController {
     });
   }
 
+  @Post('bulk-csv/preview')
+  @ApiOperation({ summary: 'Validate a bulk CSV (valid / invalid / duplicate / opted-out counts). Sends nothing.' })
+  async previewBulkCsv(
+    @CurrentTenant() tenant: ITenantContext,
+    @Body() body: { csvContent: string; phoneColumn?: string },
+  ) {
+    return this.campaignsService.previewBulkCsv(tenant.organizationId, body.csvContent, body.phoneColumn);
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Get campaign details and recipient delivery metrics' })
   async getCampaign(

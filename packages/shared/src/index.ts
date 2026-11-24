@@ -115,6 +115,8 @@ export interface ITenantContext {
   organizationName: string;
   role: UserRole;
   user: IAuthUser;
+  /** Present only when the member is assigned a custom role; overrides the built-in role matrix. */
+  permissions?: string[];
 }
 
 // Granular Permissions
@@ -130,6 +132,11 @@ export enum PermissionResource {
   AUTOMATIONS = 'automations',
   BILLING = 'billing',
   AUDIT_LOGS = 'audit_logs',
+  BOTS = 'bots',
+  CANNED_REPLIES = 'canned_replies',
+  API_TOKENS = 'api_tokens',
+  ROLES = 'roles',
+  SETTINGS = 'settings',
 }
 
 export enum PermissionAction {
@@ -155,6 +162,11 @@ export const ROLE_PERMISSIONS: Record<UserRole, string[]> = {
     'webhooks:*',
     'automations:*',
     'audit_logs:read',
+    'bots:*',
+    'canned_replies:*',
+    'api_tokens:*',
+    'roles:*',
+    'settings:*',
   ],
   [UserRole.MANAGER]: [
     'organization:read',
@@ -166,6 +178,9 @@ export const ROLE_PERMISSIONS: Record<UserRole, string[]> = {
     'inbox:*',
     'automations:*',
     'audit_logs:read',
+    'bots:*',
+    'canned_replies:*',
+    'settings:read',
   ],
   [UserRole.AGENT]: [
     'organization:read',
@@ -174,6 +189,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, string[]> = {
     'contacts:update',
     'templates:read',
     'inbox:*',
+    'canned_replies:read',
   ],
   [UserRole.ANALYST]: [
     'organization:read',
@@ -185,9 +201,25 @@ export const ROLE_PERMISSIONS: Record<UserRole, string[]> = {
   ],
 };
 
-export function hasPermission(role: UserRole, resource: PermissionResource, action: PermissionAction): boolean {
-  const permissions = ROLE_PERMISSIONS[role] || [];
+/** Every grantable permission, grouped by resource. Drives the roles & permission matrix UI. */
+export const PERMISSION_CATALOG: Record<string, string[]> = Object.values(PermissionResource).reduce(
+  (acc, r) => {
+    acc[r] = ['create', 'read', 'update', 'delete', 'execute'];
+    return acc;
+  },
+  {} as Record<string, string[]>,
+);
+
+export function permissionAllows(
+  permissions: string[],
+  resource: PermissionResource,
+  action: PermissionAction,
+): boolean {
   if (permissions.includes('*')) return true;
   if (permissions.includes(`${resource}:*`)) return true;
   return permissions.includes(`${resource}:${action}`);
+}
+
+export function hasPermission(role: UserRole, resource: PermissionResource, action: PermissionAction): boolean {
+  return permissionAllows(ROLE_PERMISSIONS[role] || [], resource, action);
 }

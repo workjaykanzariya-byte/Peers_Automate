@@ -4,11 +4,14 @@ import {
   BadRequestException,
   Logger,
   Inject,
+  Optional,
   forwardRef,
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { EncryptionService } from '../../security/encryption.service';
 import { MetaApiService } from '../meta/meta-api.service';
+import { KeywordBotsService } from '../bots/keyword-bots.service';
+import { WorkingHoursService } from '../bots/working-hours.service';
 import { MessageDirection, MessageStatus, MessageType, ConversationStatus, LeadStatus } from '@doot/shared';
 
 export interface FlowNode {
@@ -232,6 +235,9 @@ export class AutomationsService {
     private readonly encryption: EncryptionService,
     @Inject(forwardRef(() => MetaApiService))
     private readonly metaApi: MetaApiService,
+    // Optional so existing unit tests that build the service with 3 args keep compiling.
+    @Optional() private readonly keywordBots?: KeywordBotsService,
+    @Optional() private readonly workingHours?: WorkingHoursService,
   ) {}
 
   async listFlows(organizationId: string) {
@@ -663,6 +669,40 @@ export class AutomationsService {
       phoneNumberRecordId,
       isNewLead,
     } = params;
+
+    // 0a. Out-of-hours auto reply (stops further automation while the team is away)
+    if (this.workingHours) {
+      try {
+        const outside = await this.workingHours.handleInbound({
+          organizationId,
+          conversationId,
+          contactPhone,
+          contactName,
+          messageBody,
+          phoneNumberRecordId,
+        });
+        if (outside) return { executed: true, flowName: 'Out of hours auto-reply' };
+      } catch (e: any) {
+        this.logger.warn(`Working-hours check failed: ${e.message}`);
+      }
+    }
+
+    // 0b. Keyword message bots & template bots take priority over visual flows
+    if (this.keywordBots) {
+      try {
+        const replied = await this.keywordBots.handleInbound({
+          organizationId,
+          conversationId,
+          contactPhone,
+          contactName,
+          messageBody,
+          phoneNumberRecordId,
+        });
+        if (replied) return { executed: true, flowName: 'Keyword bot' };
+      } catch (e: any) {
+        this.logger.warn(`Keyword bot check failed: ${e.message}`);
+      }
+    }
 
     // 1. Fetch active flows
     const flows = await this.prisma.automationFlow.findMany({

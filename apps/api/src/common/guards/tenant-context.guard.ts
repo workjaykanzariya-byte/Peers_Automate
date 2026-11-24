@@ -50,6 +50,7 @@ export class TenantContextGuard implements CanActivate {
         },
         include: {
           organization: true,
+          customRole: true,
         },
       });
 
@@ -66,6 +67,9 @@ export class TenantContextGuard implements CanActivate {
         organizationName: membership.organization.name,
         role: membership.role as UserRole,
         user,
+        permissions: Array.isArray(membership.customRole?.permissions)
+          ? (membership.customRole!.permissions as string[])
+          : undefined,
       };
 
       request.tenant = tenantContext;
@@ -98,6 +102,7 @@ export class TenantContextGuard implements CanActivate {
         },
         include: {
           organization: true,
+          customRole: true,
         },
         orderBy: {
           createdAt: 'asc',
@@ -113,6 +118,9 @@ export class TenantContextGuard implements CanActivate {
         organizationName: membership.organization.name,
         role: membership.role as UserRole,
         user,
+        permissions: Array.isArray(membership.customRole?.permissions)
+          ? (membership.customRole!.permissions as string[])
+          : undefined,
       };
 
       request.tenant = tenantContext;

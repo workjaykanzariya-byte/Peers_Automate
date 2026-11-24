@@ -4,10 +4,14 @@ import { CreateContactDto, UpdateContactDto, BulkActionDto, ContactQueryDto } fr
 import { normalizePhoneNumber } from './phone-utils';
 import { sanitizeCsvCell } from './csv-utils';
 import { Prisma } from '@prisma/client';
+import { ContactMetaService } from './contact-meta.service';
 
 @Injectable()
 export class ContactsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly meta: ContactMetaService,
+  ) {}
 
   async listContacts(organizationId: string, query: ContactQueryDto) {
     const page = Number(query.page) || 1;
@@ -26,6 +30,17 @@ export class ContactsService {
       where.tags = {
         some: { tagId: query.tagId },
       };
+    }
+
+    if (query.statusId) {
+      where.statusId = query.statusId;
+    }
+
+    if (query.sourceId) {
+      const src = await this.prisma.contactSource.findFirst({
+        where: { id: query.sourceId, organizationId },
+      });
+      where.leadSource = src ? src.name : '__no_such_source__';
     }
 
     if (query.groupId) {
@@ -62,6 +77,7 @@ export class ContactsService {
           assignedToUser: {
             select: { id: true, firstName: true, lastName: true, email: true },
           },
+          status: { select: { id: true, name: true, color: true } },
           _count: {
             select: { conversations: true },
           },
@@ -85,8 +101,16 @@ export class ContactsService {
         followUpDate: c.followUpDate,
         optedOutAt: c.optedOutAt,
         isBlocked: c.isBlocked,
-        tags: c.tags.map((t) => ({ id: t.tag.id, name: t.tag.name, color: t.tag.color })),
-        groups: c.groupMemberships.map((g) => ({ id: g.group.id, name: g.group.name })),
+        optInStatus: c.optedOutAt ? 'OPTED_OUT' : 'OPTED_IN',
+        customFields: c.customFields,
+        customStatus: c.status ? { id: c.status.id, name: c.status.name, color: c.status.color } : null,
+        // Defensive: never emit a tag/group whose relation row is missing.
+        tags: c.tags
+          .filter((t) => !!t.tag)
+          .map((t) => ({ id: t.tag.id, name: t.tag.name, color: t.tag.color })),
+        groups: c.groupMemberships
+          .filter((g) => !!g.group)
+          .map((g) => ({ id: g.group.id, name: g.group.name })),
         assignedUser: c.assignedToUser,
         conversationCount: c._count.conversations,
         createdAt: c.createdAt,
@@ -148,6 +172,8 @@ export class ContactsService {
       throw new ConflictException(`Contact with phone ${normalized.e164} already exists in this workspace`);
     }
 
+    const customFields = await this.meta.validateCustomValues(organizationId, dto.customFields);
+
     return this.prisma.$transaction(async (tx) => {
       const contact = await tx.contact.create({
         data: {
@@ -162,7 +188,8 @@ export class ContactsService {
           priority: dto.priority || 'MEDIUM',
           notes: dto.notes,
           followUpDate: dto.followUpDate ? new Date(dto.followUpDate) : undefined,
-          customFields: dto.customFields || {},
+          customFields,
+          statusId: dto.statusId || undefined,
         },
       });
 
@@ -206,6 +233,9 @@ export class ContactsService {
       phone = normalized.e164;
     }
 
+    const validatedCustom =
+      dto.customFields !== undefined ? await this.meta.validateCustomValues(organizationId, dto.customFields) : undefined;
+
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.contact.update({
         where: { id: contact.id },
@@ -221,7 +251,8 @@ export class ContactsService {
           notes: dto.notes,
           followUpDate: dto.followUpDate ? new Date(dto.followUpDate) : undefined,
           isBlocked: dto.isBlocked !== undefined ? dto.isBlocked : contact.isBlocked,
-          customFields: dto.customFields !== undefined ? dto.customFields : contact.customFields,
+          customFields: validatedCustom !== undefined ? validatedCustom : contact.customFields,
+          statusId: dto.statusId !== undefined ? dto.statusId || null : undefined,
         },
       });
 
@@ -270,10 +301,32 @@ export class ContactsService {
         });
       }
 
-      // 3. Bulk add tags
-      if (dto.tagIds && dto.tagIds.length > 0) {
+      // 3. Resolve tag ids (explicit ids, plus a tag name created on demand)
+      const tagIds = [...(dto.tagIds || [])];
+      if (dto.tagName && dto.tagName.trim() && dto.action !== 'REMOVE_TAG') {
+        const name = dto.tagName.trim();
+        const tag = await tx.tag.upsert({
+          where: { organizationId_name: { organizationId, name } },
+          update: {},
+          create: { organizationId, name },
+        });
+        tagIds.push(tag.id);
+      } else if (dto.tagName && dto.action === 'REMOVE_TAG') {
+        const tag = await tx.tag.findUnique({
+          where: { organizationId_name: { organizationId, name: dto.tagName.trim() } },
+        });
+        if (tag) tagIds.push(tag.id);
+      }
+
+      if (dto.action === 'REMOVE_TAG') {
+        if (tagIds.length > 0) {
+          await tx.contactTag.deleteMany({
+            where: { contactId: { in: dto.contactIds }, tagId: { in: tagIds } },
+          });
+        }
+      } else if (tagIds.length > 0) {
         for (const contactId of dto.contactIds) {
-          for (const tagId of dto.tagIds) {
+          for (const tagId of tagIds) {
             await tx.contactTag.upsert({
               where: { contactId_tagId: { contactId, tagId } },
               update: {},
@@ -281,6 +334,30 @@ export class ContactsService {
             });
           }
         }
+      }
+
+      // 4. Bulk add to groups
+      if (dto.action === 'ADD_GROUP' && dto.groupIds && dto.groupIds.length > 0) {
+        const groups = await tx.contactGroup.findMany({
+          where: { organizationId, id: { in: dto.groupIds } },
+          select: { id: true },
+        });
+        for (const contactId of dto.contactIds) {
+          for (const g of groups) {
+            await tx.contactGroupMember.upsert({
+              where: { groupId_contactId: { groupId: g.id, contactId } },
+              update: {},
+              create: { groupId: g.id, contactId },
+            });
+          }
+        }
+      }
+
+      // 5. Bulk delete (tenant-scoped; ids were verified above)
+      if (dto.action === 'DELETE') {
+        await tx.contact.deleteMany({
+          where: { id: { in: dto.contactIds }, organizationId },
+        });
       }
 
       return {

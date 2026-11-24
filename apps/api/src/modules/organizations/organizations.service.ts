@@ -104,7 +104,7 @@ export class OrganizationsService {
 
   async getMembers(organizationId: string) {
     const memberships = await this.prisma.membership.findMany({
-      where: { organizationId, isActive: true },
+      where: { organizationId },
       include: {
         user: {
           select: {
@@ -113,18 +113,35 @@ export class OrganizationsService {
             firstName: true,
             lastName: true,
             avatarUrl: true,
+            isActive: true,
           },
         },
+        customRole: { select: { id: true, name: true } },
       },
       orderBy: { createdAt: 'asc' },
     });
 
     return memberships.map((m) => ({
+      // `id` / `createdAt` / `isActive` are what the Settings → Team table reads.
+      id: m.id,
       membershipId: m.id,
       role: m.role,
+      customRole: m.customRole,
+      isActive: m.isActive && m.user.isActive,
+      status: m.isActive && m.user.isActive ? 'ACTIVE' : 'DISABLED',
       user: m.user,
       joinedAt: m.createdAt,
+      createdAt: m.createdAt,
     }));
+  }
+
+  /** Phone numbers connected to this workspace (used by campaign and bot pickers). */
+  async getPhoneNumbers(organizationId: string) {
+    return this.prisma.phoneNumber.findMany({
+      where: { organizationId },
+      select: { id: true, displayPhoneNumber: true, verifiedName: true, status: true, isDefault: true, qualityRating: true },
+      orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
+    });
   }
 
   async updateCurrentOrganization(organizationId: string, dto: any, userId?: string) {

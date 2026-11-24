@@ -21,6 +21,12 @@ import { AutomationsModule } from './modules/automations/automations.module';
 import { MessengerModule } from './modules/messenger/messenger.module';
 import { AiModule } from './modules/ai/ai.module';
 import { SupportModule } from './modules/support/support.module';
+import { AuditModule } from './common/audit/audit.module';
+import { ActivityModule } from './modules/activity/activity.module';
+import { BotsModule } from './modules/bots/bots.module';
+import { CannedRepliesModule } from './modules/canned-replies/canned-replies.module';
+import { ApiTokensModule } from './modules/api-tokens/api-tokens.module';
+import { RolesModule } from './modules/roles/roles.module';
 
 @Module({
   imports: [
@@ -35,6 +41,7 @@ import { SupportModule } from './modules/support/support.module';
       },
     ]),
     PrismaModule,
+    AuditModule,
     SecurityModule,
     QueueModule,
     AuthModule,
@@ -54,6 +61,11 @@ import { SupportModule } from './modules/support/support.module';
     MessengerModule,
     AiModule,
     SupportModule,
+    ActivityModule,
+    BotsModule,
+    CannedRepliesModule,
+    ApiTokensModule,
+    RolesModule,
   ],
 })
 export class AppModule {}
